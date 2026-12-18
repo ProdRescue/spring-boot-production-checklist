@@ -1,0 +1,44 @@
+# Realistic Risky Spring Boot Configuration (DO NOT DEPLOY)
+# Contains 8 common production bugs caught by ProdRescue ConfigAuditor CLI
+
+spring:
+  application:
+    name: legacy-order-service
+  datasource:
+    hikari:
+      # Bug 1: Oversized pool exhausts DB max_connections across replicas
+      maximum-pool-size: 100
+      # Bug 2: 30s connection timeout blocks Tomcat threads during DB stalls
+      connection-timeout: 30000
+      # Bug 3: Leak detection disabled
+      leak-detection-threshold: 0
+  jpa:
+    # Bug 4: Keeps DB connections pinned during JSON serialization
+    open-in-view: true
+    show-sql: true
+    hibernate:
+      # Bug 5: Mutates production schema unpredictably on startup
+      ddl-auto: update
+
+server:
+  port: 8080
+  # Bug 6: Kills in-flight requests immediately on SIGTERM
+  shutdown: immediate
+  tomcat:
+    threads:
+      max: 500
+    accept-count: 1000
+
+# Bug 7: No outbound HTTP client connect-timeout or read-timeout configured
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Bug 8: Exposes /actuator/env, /heapdump, /beans on the public port
+        include: "*"
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: false

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Run Java 21 ConfigAuditor tests and CLI demos
+        run: ./run-tests.sh
+
+      - name: Verify docs hygiene (no prices, no em/en-dashes, valid relative links)
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          from pathlib import Path
+
+          root = Path(".")
+          errors = []
+
+          md_files = sorted(p for p in root.rglob("*.md") if ".git" not in p.parts)
+          code_files = sorted(
+              p for p in root.rglob("*")
+              if p.is_file() and ".git" not in p.parts and p.suffix in {".md", ".java", ".yml", ".yaml", ".sh"}
+          )
+
+          for p in code_files:
+              text = p.read_text(encoding="utf-8")
+              if "\u2014" in text or "\u2013" in text:
+                  errors.append(f"Em-dash or en-dash found in {p}")
+
+          price_re = re.compile(r"\$\s*\d")
+          link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+
+          for p in md_files:
+              text = p.read_text(encoding="utf-8")
+              if price_re.search(text):
+                  errors.append(f"Price string found in {p}")
+              for match in link_re.finditer(text):
+                  target = match.group(1).strip()
+                  if target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  rel = target.split("#", 1)[0]
+                  if not rel:
+                      continue
+                  resolved = (p.parent / rel).resolve()
+                  if not resolved.exists():
+                      errors.append(f"Broken relative link in {p}: {target}")
+
+          if errors:
+              for e in errors:
+                  print("ERROR:", e)
+              sys.exit(1)
+          print(f"Docs hygiene passed across {len(md_files)} Markdown files and {len(code_files)} total files.")
+          PY
